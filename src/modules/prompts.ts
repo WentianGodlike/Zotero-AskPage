@@ -386,20 +386,27 @@ export function buildInitialMessages(
   ];
 }
 
-/** Append a follow-up turn to an existing conversation. */
+/**
+ * Append a follow-up turn to an existing conversation.
+ *
+ * The history is windowed first (see `trimHistory`): every follow-up re-sends
+ * the whole conversation, so an unbounded history grows by one question and
+ * one answer per turn until the provider rejects the request.
+ */
 export function buildFollowUpMessages(
   history: ChatMessage[],
   question: string,
   images: ImageAttachment[] = [],
 ): ChatMessage[] {
+  const window = trimHistory(history);
   if (!images.length) {
-    return [...history, { role: "user", content: question }];
+    return [...window, { role: "user", content: question }];
   }
   // A screenshot of the newly selected passage. Follow-ups are usually about a
   // *different* formula, so omitting images here made screenshots work only for
   // the first question of a session.
   return [
-    ...history,
+    ...window,
     {
       role: "user",
       content: [
@@ -418,6 +425,141 @@ export function buildFollowUpMessages(
 /* ------------------------------------------------------------------ */
 /* Context window management                                           */
 /* ------------------------------------------------------------------ */
+
+/**
+ * How much conversation history is resent with each follow-up.
+ *
+ * The request carries the whole conversation, so without a bound the history
+ * grows by one answer per turn — translating a handful of paragraphs was
+ * enough to exceed the provider's context window. The window keeps the system
+ * prompt and the first user message (where the paper context lives), then the
+ * most recent turns; older ones stay in the session archive but are no longer
+ * sent.
+ *
+ * Both a turn count and a character budget, because a few long answers can cost
+ * more than many short ones — either can be the binding constraint.
+ */
+export const HISTORY_MAX_TURNS = 6;
+export const HISTORY_MAX_CHARS = 20_000;
+/** Cap for a historical answer; a translation can be as long as its passage. */
+export const HISTORY_ANSWER_MAX_CHARS = 2_000;
+
+/** Characters that actually reach the model (images count as flat tokens). */
+function contentChars(content: ChatMessage["content"]): number {
+  if (typeof content === "string") {
+    return content.length;
+  }
+  return (content as ContentPart[]).reduce(
+    (n, part) => n + (part.type === "text" ? part.text.length : 0),
+    0,
+  );
+}
+
+/** Cut a historical answer down to gist length. */
+function truncateAnswer(message: ChatMessage): ChatMessage {
+  if (message.role !== "assistant" || typeof message.content !== "string") {
+    return message;
+  }
+  if (message.content.length <= HISTORY_ANSWER_MAX_CHARS) {
+    return message;
+  }
+  return {
+    ...message,
+    content: message.content.slice(0, HISTORY_ANSWER_MAX_CHARS) + "…（后文略）",
+  };
+}
+
+interface ConversationWindow {
+  system: ChatMessage[];
+  anchor?: ChatMessage;
+  /** Kept pairs, oldest first. */
+  kept: ChatMessage[][];
+}
+
+/**
+ * Compute the window without materialising it.
+ *
+ * Shape preserved: system message(s), the first user message (paper context),
+ * then the newest turns. Pairs stay together — a question without its answer
+ * reads as an open request to the model. Malformed shapes (a failed turn that
+ * left a lone user message, a restored session with odd turns) are tolerated.
+ */
+function windowConversation(history: ChatMessage[]): ConversationWindow {
+  const all = Array.isArray(history) ? history : [];
+  const system: ChatMessage[] = [];
+  const rest: ChatMessage[] = [];
+  for (const message of all) {
+    if (!message || typeof message !== "object") {
+      continue;
+    }
+    if (message.role === "system") {
+      system.push(message);
+    } else {
+      rest.push(message);
+    }
+  }
+  if (!rest.length) {
+    return { system, kept: [] };
+  }
+
+  // The first user message is the anchor: it carries selection, annotations,
+  // SI and either the full text or the retrieved passages.
+  const anchor = rest[0];
+  const turns = rest.slice(1);
+
+  // Group into user/assistant pairs; an unanswered user message starts a new
+  // pair instead of being folded into the previous one.
+  const pairs: ChatMessage[][] = [];
+  for (const message of turns) {
+    const current = pairs[pairs.length - 1];
+    if (!current || message.role === "user") {
+      pairs.push([message]);
+    } else {
+      current.push(message);
+    }
+  }
+
+  const kept: ChatMessage[][] = [];
+  let chars = 0;
+  for (let i = pairs.length - 1; i >= 0; i--) {
+    const pair = pairs[i];
+    const size = pair.reduce((n, m) => n + contentChars(m.content), 0);
+    const tooManyTurns = kept.length >= HISTORY_MAX_TURNS;
+    // The newest pair is always kept, whatever its size: dropping it would
+    // throw away the question the model is about to answer.
+    const tooManyChars = kept.length > 0 && chars + size > HISTORY_MAX_CHARS;
+    if (tooManyTurns || tooManyChars) {
+      break;
+    }
+    chars += size;
+    // The newest answer stays verbatim (it is the current context); older ones
+    // are cut to gist length.
+    const newest = i === pairs.length - 1;
+    kept.unshift(pair.map((m) => (newest ? m : truncateAnswer(m))));
+  }
+
+  return { system, anchor, kept };
+}
+
+/** Reduce a conversation to the sliding window that gets sent. */
+export function trimHistory(history: ChatMessage[]): ChatMessage[] {
+  const { system, anchor, kept } = windowConversation(history);
+  return [...system, ...(anchor ? [anchor] : []), ...kept.flat()];
+}
+
+/**
+ * Characters of the windowed conversation, for the status line's estimate.
+ *
+ * Excludes the system prompt and the anchor: the anchor repeats the context
+ * bundle, which `bundleSize` already accounts for.
+ */
+export function historyChars(history: ChatMessage[]): number {
+  const { kept } = windowConversation(history);
+  return kept.reduce(
+    (n, pair) => n + pair.reduce((m, msg) => m + contentChars(msg.content), 0),
+    0,
+  );
+}
 
 /**
  * Trim the full text so a question cannot blow past the context window.

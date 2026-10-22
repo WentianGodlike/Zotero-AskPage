@@ -5,7 +5,11 @@ import {
   canAbort,
   type ChatMessage,
 } from "./deepseek";
-import { buildFollowUpMessages, buildInitialMessages } from "./prompts";
+import {
+  buildFollowUpMessages,
+  buildInitialMessages,
+  historyChars,
+} from "./prompts";
 import { renderMarkdown, type RenderOptions } from "./markdown";
 import { installKatexStyles, renderMathInto } from "./katex";
 import {
@@ -573,7 +577,10 @@ export function createChatView(options: ChatViewOptions): ChatView {
     if (lastContext) {
       const { tokens } = bundleSize(lastContext);
       const imageTokens = estimateImageTokens(lastImageCount);
-      const total = tokens + imageTokens;
+      // The windowed history travels with the request too; leaving it out made
+      // the estimate quietly wrong as a conversation went on.
+      const historyTokens = Math.round(historyChars(history) / 3);
+      const total = tokens + imageTokens + historyTokens;
       if (total > 0) {
         contextLine.textContent += ` · 约 ${total.toLocaleString()} tokens`;
       }

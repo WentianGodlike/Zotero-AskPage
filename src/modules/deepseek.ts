@@ -505,6 +505,22 @@ export async function streamChat(options: ChatOptions): Promise<StreamResult> {
         res.status,
       );
     }
+    if (
+      /context (?:length|window)|maximum context|too many tokens|input is too long|exceeds? (?:the )?(?:maximum|context|token limit)/i.test(
+        pretty,
+      )
+    ) {
+      // The sliding window keeps the conversation bounded; if this still fires,
+      // the size is in the first message — usually the full text.
+      throw new DeepSeekError(
+        "上下文超长：这次请求超过了模型能接收的长度。\n\n" +
+          `${pretty}\n\n` +
+          "可以这样做：关闭「全文」、把「检索段落数」调小，或点「清空」开始新会话。" +
+          "追问的历史会自动裁剪；若仍超限，多半是第一条消息里的全文太大。",
+        "http",
+        res.status,
+      );
+    }
     throw new DeepSeekError(
       `API 返回 HTTP ${res.status}\n${pretty}`,
       "http",

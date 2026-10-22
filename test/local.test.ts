@@ -94,6 +94,10 @@ import {
   buildUserMessage,
   trimFullText,
   extractNearby,
+  trimHistory,
+  historyChars,
+  HISTORY_MAX_TURNS,
+  HISTORY_ANSWER_MAX_CHARS,
   DEFAULT_SCENARIO_PROMPT,
   DEFAULT_TRANSLATE_TASK,
   QUICK_ACTIONS,
@@ -309,6 +313,125 @@ test("follow-up appends to history without mutating it", () => {
   assert.equal(history.length, 2, "original history untouched");
   assert.equal(next.length, 3);
   assert.equal(next[2].content, "再解释一下");
+});
+
+console.log("\nsliding context window");
+// Every follow-up re-sends the whole conversation. Without a window the history
+// grows by one answer per turn until the provider rejects the request — which
+// is what happened after translating a handful of paragraphs.
+const SYSTEM = { role: "system" as const, content: "S" };
+const ANCHOR = { role: "user" as const, content: "ANCHOR" };
+
+function manyTurns(count: number, answer = "答"): any[] {
+  const out: any[] = [SYSTEM, ANCHOR];
+  for (let i = 0; i < count; i++) {
+    out.push({ role: "user", content: `Q${i}` });
+    out.push({ role: "assistant", content: `${answer}${i}` });
+  }
+  return out;
+}
+
+test("keeps the system prompt, the anchor and the newest turns", () => {
+  const out = trimHistory(manyTurns(12));
+  assert.equal(out[0].role, "system");
+  assert.equal(out[1].content, "ANCHOR", "paper context must survive");
+  assert.equal(out.length, 2 + HISTORY_MAX_TURNS * 2);
+  assert.equal(out[out.length - 1].content, "答11", "newest turn kept");
+  // The oldest surviving question is the one right at the window edge.
+  assert.equal(out[2].content, `Q${12 - HISTORY_MAX_TURNS}`);
+});
+
+test("a conversation built through follow-ups stays bounded", () => {
+  let msgs = buildInitialMessages("第一段原文", "翻译");
+  msgs = [...msgs, { role: "assistant", content: "第一段译文" }];
+  for (let i = 0; i < 12; i++) {
+    msgs = buildFollowUpMessages(msgs, `第 ${i} 段`);
+    msgs = [...msgs, { role: "assistant", content: `译文 ${i}` }];
+  }
+  assert.ok(
+    // window (system + anchor + 6 pairs) + the new question + the answer the
+    // loop appends locally, i.e. what the *next* send would carry.
+    msgs.length <= 2 + HISTORY_MAX_TURNS * 2 + 2,
+    `window should bound the history, got ${msgs.length} messages`,
+  );
+  assert.equal(msgs[0].role, "system");
+  assert.ok(msgs[1].content.includes("第一段原文"), "anchor still present");
+  assert.equal(msgs[msgs.length - 1].content, "译文 11");
+});
+
+test("old answers are cut to gist length, the newest stays verbatim", () => {
+  const long = "长".repeat(HISTORY_ANSWER_MAX_CHARS + 500);
+  const out = trimHistory([
+    SYSTEM,
+    ANCHOR,
+    { role: "user", content: "Q1" },
+    { role: "assistant", content: long },
+    { role: "user", content: "Q2" },
+    { role: "assistant", content: long },
+  ] as any[]);
+  const answers = out.filter((m: any) => m.role === "assistant");
+  assert.equal(answers.length, 2);
+  assert.ok(
+    answers[0].content.endsWith("…（后文略）"),
+    "older answer should be truncated",
+  );
+  assert.ok(answers[0].content.length <= HISTORY_ANSWER_MAX_CHARS + 10);
+  assert.equal(answers[1].content, long, "newest answer is the live context");
+});
+
+test("the character budget drops older turns", () => {
+  // Six pairs of ~8000 chars: the 20k budget keeps the newest two.
+  const big = "x".repeat(8000);
+  const out = trimHistory(manyTurns(6, big));
+  assert.equal(out.length, 2 + 4, `expected two pairs, got ${out.length - 2}`);
+  assert.equal(out[out.length - 1].content, `${big}5`);
+});
+
+test("the newest pair is kept even when it alone exceeds the budget", () => {
+  const huge = "y".repeat(30000);
+  const out = trimHistory([
+    SYSTEM,
+    ANCHOR,
+    { role: "user", content: "Q" },
+    { role: "assistant", content: huge },
+  ] as any[]);
+  assert.equal(out.length, 4);
+  assert.equal(out[3].content, huge);
+});
+
+test("malformed histories are tolerated", () => {
+  assert.equal(trimHistory([]).length, 0);
+  // A lone user message with no system or anchor is still a valid anchor.
+  assert.equal(
+    trimHistory([{ role: "user", content: "x" }] as any[]).length,
+    1,
+  );
+  // An unanswered question (a failed turn) must not be dropped.
+  const lone = trimHistory([
+    SYSTEM,
+    ANCHOR,
+    { role: "user", content: "Q" },
+  ] as any[]);
+  assert.equal(lone.length, 3);
+  // Junk entries are skipped rather than throwing.
+  const junk = trimHistory([SYSTEM, null, ANCHOR, null] as any[]);
+  assert.equal(junk.length, 2);
+});
+
+test("historyChars counts only the windowed turns", () => {
+  // The anchor repeats the context bundle, which bundleSize already counts, so
+  // it must not be double counted here.
+  const parts = [
+    { type: "text", text: "ctx" },
+    { type: "image_url", image_url: { url: "data:image/png;base64,AA" } },
+  ];
+  const withImages = [
+    SYSTEM,
+    { role: "user", content: parts },
+    { role: "user", content: "QQ" },
+    { role: "assistant", content: "AAA" },
+  ] as any[];
+  assert.equal(historyChars(withImages), 5);
 });
 
 console.log("\nbuildEndpoint");
