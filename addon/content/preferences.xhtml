@@ -355,6 +355,23 @@
       </div>
 
       <div class="field">
+        <label for="historyTurns">追问保留的轮数</label>
+        <input
+          id="historyTurns"
+          type="number"
+          min="0"
+          max="30"
+          step="1"
+          style="max-width: 200px"
+        />
+        <div class="desc">
+          每次追问都会重发整段对话，这里限制保留最近几轮问答——更早的仍保存在
+          笔记里，只是不再发给模型。<b>0</b> 表示每次提问都不带历史。轮数越大
+          越连贯，也越费 token。
+        </div>
+      </div>
+
+      <div class="field">
         <div class="check">
           <input id="saveToNote" type="checkbox" />
           <label for="saveToNote" style="font-weight: 400; margin: 0">

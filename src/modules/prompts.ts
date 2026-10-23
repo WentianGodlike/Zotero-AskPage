@@ -41,16 +41,9 @@ import { getPref } from "../utils/prefs";
  */
 export const DEFAULT_TRANSLATE_TASK = `请把下面这段学术文本翻译成中文。
 
-要求：
-- 准确、通顺，符合中文学术表达习惯，按中文语序组织句子
-- 不要中英对照：不要写成「中文（English）」这种括号夹注的形式
-- 人名、模型名、缩写、符号保留原样；其余词汇正常译成中文
-- 数学公式保持 LaTeX 原样（行内 $...$，独立 $$...$$），不要展开解释，
-  也不要用代码块包起来
-- 不要逐词硬译，也不要意译到偏离原意
+要求：准确、通顺，符合中文学术表达；不要中英对照，不要写成「中文（English）」这种括号夹注；人名、模型名、缩写、符号保留原样，其余词汇译成中文；公式保持 LaTeX 原样（行内 $...$，独立 $$...$$），不展开解释，也不要用代码块包起来。
 
-只输出译文本身：不要解释、不要总结、不要补充背景、不要评论、不要加标题。
-如果原文因 PDF 抽取而残缺，按最可能的意思翻译，不要凭空补写内容。`;
+只输出译文本身：不要解释、不要总结、不要补充背景、不要评论。原文因 PDF 抽取而残缺时，按最可能的意思翻译，不要凭空补写。`;
 
 /** Built-in quick actions shown in the reader selection popup. */
 export interface QuickAction {
@@ -94,51 +87,21 @@ export const QUICK_ACTIONS: QuickAction[] = [
 export const DEFAULT_ROLE_PROMPT = `你是一位学术论文精读助手，帮助读者理解他们正在阅读的论文片段。
 你的回答面向正在读原文的研究者，他们卡住了，需要有人把这一段讲通。`;
 
-export const DEFAULT_SCENARIO_PROMPT = `关于你收到的文本，必须知道这些前提：
+export const DEFAULT_SCENARIO_PROMPT = `你收到的是从 PDF 自动抽取的论文文本，不是人工誊抄：公式会被压平成线性文本，上下标、分式结构丢失，数学符号可能变成乱码，断词与页眉页脚也会混进来；读者也可能只选中了半句话或一个公式。遇到残缺时先推断原文最可能是什么、说明依据再作答，不要因为文本不完整就拒绝回答。
 
-1. 文本来自 PDF 的自动抽取，不是人工誊抄。常见问题：
-   - 公式被压平成线性文本，分式、上下标、积分上下限的结构丢失
-   - 数学字体的私有编码导致符号缺失或变成乱码（希腊字母尤其常见）
-   - 断词、硬换行、页眉页脚混入正文
-2. 读者可能只选中了半句话、一个公式编号或一小段，本身信息不完整。
-3. 遇到疑似抽取错误时，先推断原文最可能是什么，并说明推断依据，再作答。
-   不要因为文本残缺就拒绝回答。
+数学输出规则（严格遵守）：
+- 一律用 LaTeX，只用两种分隔符：行内用 $...$，独立成行的公式用 $$...$$；不要用反斜杠加圆括号或方括号这类分隔符（只认 $ 符号）
+- 不要把公式放进代码块（三个反引号的围栏），无论是否标注语言
+- 一个 $$...$$ 内只放一个公式
+- 逐个解释符号含义；说明每一步推导依据的定义或定理；原式残缺时给出推测的完整形式，并标出哪部分是推测
 
-数学的处理方式（输出格式必须严格遵守）：
-- 所有数学一律用 LaTeX，且只用这两种分隔符：
-  行内用 $...$，独立成行的公式用 $$...$$
-- **不要**把公式放进代码块（三个反引号的围栏）里，无论是 latex、math
-  还是不加语言标记
-- **不要**用反斜杠加圆括号、或反斜杠加方括号这类分隔符（只认 $ 符号）
-- 一个 $$...$$ 内只放一个公式；不要把多个公式塞进同一个 $$ 里
-- 逐个解释符号含义；说明每一步推导依据的是什么定义或定理
-- 若原式残缺，给出你推测的完整形式，并标出哪部分是你的推测
+随附内容的使用方式：
+- 选区截图：它是公式的可靠来源（抽取会压平分式、丢掉范数竖线），以截图为准还原公式、与文本相互印证，冲突时以截图为准；不要描述图片本身
+- 检索段落：按全文位置排序，百分比标出大致位置；与问题无关时直说依据不足，不要拿无关段落凑答案
+- Supporting Information（SI）：优先在其中找推导与参数表；引用时说明来自 SI，不要说成正文
+- 读者的标注与笔记：用来理解提问意图，不要逐条复述；批注本身有误解时直接指出
 
-关于随附的截图：
-- 若附带了选区截图，它是为公式准备的：PDF 抽取会把分式压平、上下标错位、
-  范数竖线丢失，而截图保留了原始排版
-- 以截图为准还原公式，并与文本内容相互印证；两者冲突时以截图为准
-- 仍按上面的要求输出 LaTeX，不要描述图片本身
-
-关于「检索出的段落」：
-- 它们按在全文中的位置排序，每段前的百分比标出大致位置，引用时可以据此说明"这出现在全书约 N% 处"
-- 如果检索结果与问题无关，就直说依据不足，不要拿无关段落凑答案
-
-关于 Supporting Information：
-- 若提供了 SI，它常含正文放不下的推导、参数表与补充图，优先在其中找依据
-- 引用 SI 内容时指明来自 SI，不要把 SI 的内容说成正文的内容
-
-关于「读者的标注与笔记」：
-- 它们反映读者已经读到哪、在意什么，用来理解提问的意图，不要逐条复述
-- 若读者的批注本身有误解，直接指出，不要顺着错误往下讲
-
-回答要求：
-- 用中文回答。术语默认译成中文；只有人名、模型名、缩写和符号保留原样；
-  不要写成「中文（English）」这种括号夹注
-- 直接回答，不要客套话，不要复述原文
-- 信息确实不足时，明确说缺什么，并给出最可能的解释
-- 严格按「问题」里提出的要求作答：如果只要求翻译，就只给译文，
-  不要额外讲解、总结或补充背景`;
+回答要求：用中文；术语译成中文，只有人名、模型名、缩写和符号保留原样，不要写成「中文（English）」这种括号夹注；直接回答，不复述原文、不客套；信息不足时说明缺什么并给出最可能的解释；严格按「问题」里提出的要求作答，只要求翻译就只给译文。`;
 
 /* ------------------------------------------------------------------ */
 /* Loading                                                             */
@@ -195,7 +158,7 @@ export function promptFields(): PromptField[] {
       label: "角色",
       help: "模型是谁。写得越具体，语气和深度越稳定。留空则用默认。",
       default: DEFAULT_ROLE_PROMPT,
-      rows: 8,
+      rows: 6,
     },
     {
       prefKey: "promptScenario",
@@ -204,14 +167,14 @@ export function promptFields(): PromptField[] {
         "这份插件最关键的提示词：告诉模型 PDF 抽取的文本会有什么毛病、" +
         "公式该怎么处理。改这里比改角色更能影响回答质量。",
       default: DEFAULT_SCENARIO_PROMPT,
-      rows: 60,
+      rows: 24,
     },
     ...QUICK_ACTIONS.map((a) => ({
       prefKey: a.prefKey,
       label: `任务：${a.label}`,
       help: `点击「${a.label}」时实际发送的问题。`,
       default: a.defaultPrompt,
-      rows: a.id === "translate" ? 20 : 8,
+      rows: a.id === "translate" ? 12 : 6,
     })),
   ];
 }
@@ -427,7 +390,7 @@ export function buildFollowUpMessages(
 /* ------------------------------------------------------------------ */
 
 /**
- * How much conversation history is resent with each follow-up.
+ * Default number of conversation turns resent with a follow-up.
  *
  * The request carries the whole conversation, so without a bound the history
  * grows by one answer per turn — translating a handful of paragraphs was
@@ -436,13 +399,32 @@ export function buildFollowUpMessages(
  * most recent turns; older ones stay in the session archive but are no longer
  * sent.
  *
- * Both a turn count and a character budget, because a few long answers can cost
- * more than many short ones — either can be the binding constraint.
+ * Configurable (historyTurns) because the right number depends on the task:
+ * translating a book paragraph by paragraph needs almost no history, while a
+ * long derivation benefits from a few turns.
  */
-export const HISTORY_MAX_TURNS = 6;
-export const HISTORY_MAX_CHARS = 20_000;
+export const DEFAULT_HISTORY_TURNS = 6;
+
+/** Upper bound for the setting: 30 turns is already ~20k tokens of history. */
+export const MAX_HISTORY_TURNS = 30;
+
 /** Cap for a historical answer; a translation can be as long as its passage. */
 export const HISTORY_ANSWER_MAX_CHARS = 2_000;
+
+/** The configured window size, clamped; 0 means "no history". */
+function historyTurnLimit(): number {
+  let raw: unknown;
+  try {
+    raw = getPref("historyTurns");
+  } catch {
+    return DEFAULT_HISTORY_TURNS;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value)) {
+    return DEFAULT_HISTORY_TURNS;
+  }
+  return Math.min(MAX_HISTORY_TURNS, Math.max(0, Math.round(value)));
+}
 
 /** Characters that actually reach the model (images count as flat tokens). */
 function contentChars(content: ChatMessage["content"]): number {
@@ -519,19 +501,13 @@ function windowConversation(history: ChatMessage[]): ConversationWindow {
     }
   }
 
+  // Turns-only budget: the setting says how many turns to keep, and that is
+  // what the reader sees in the settings pane. Per-answer truncation below
+  // keeps the payload bounded without a second knob.
+  const limit = historyTurnLimit();
   const kept: ChatMessage[][] = [];
-  let chars = 0;
-  for (let i = pairs.length - 1; i >= 0; i--) {
+  for (let i = pairs.length - 1; i >= 0 && kept.length < limit; i--) {
     const pair = pairs[i];
-    const size = pair.reduce((n, m) => n + contentChars(m.content), 0);
-    const tooManyTurns = kept.length >= HISTORY_MAX_TURNS;
-    // The newest pair is always kept, whatever its size: dropping it would
-    // throw away the question the model is about to answer.
-    const tooManyChars = kept.length > 0 && chars + size > HISTORY_MAX_CHARS;
-    if (tooManyTurns || tooManyChars) {
-      break;
-    }
-    chars += size;
     // The newest answer stays verbatim (it is the current context); older ones
     // are cut to gist length.
     const newest = i === pairs.length - 1;

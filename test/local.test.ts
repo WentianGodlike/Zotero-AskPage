@@ -96,7 +96,8 @@ import {
   extractNearby,
   trimHistory,
   historyChars,
-  HISTORY_MAX_TURNS,
+  DEFAULT_HISTORY_TURNS,
+  MAX_HISTORY_TURNS,
   HISTORY_ANSWER_MAX_CHARS,
   DEFAULT_SCENARIO_PROMPT,
   DEFAULT_TRANSLATE_TASK,
@@ -335,10 +336,10 @@ test("keeps the system prompt, the anchor and the newest turns", () => {
   const out = trimHistory(manyTurns(12));
   assert.equal(out[0].role, "system");
   assert.equal(out[1].content, "ANCHOR", "paper context must survive");
-  assert.equal(out.length, 2 + HISTORY_MAX_TURNS * 2);
+  assert.equal(out.length, 2 + DEFAULT_HISTORY_TURNS * 2);
   assert.equal(out[out.length - 1].content, "答11", "newest turn kept");
   // The oldest surviving question is the one right at the window edge.
-  assert.equal(out[2].content, `Q${12 - HISTORY_MAX_TURNS}`);
+  assert.equal(out[2].content, `Q${12 - DEFAULT_HISTORY_TURNS}`);
 });
 
 test("a conversation built through follow-ups stays bounded", () => {
@@ -349,9 +350,9 @@ test("a conversation built through follow-ups stays bounded", () => {
     msgs = [...msgs, { role: "assistant", content: `译文 ${i}` }];
   }
   assert.ok(
-    // window (system + anchor + 6 pairs) + the new question + the answer the
+    // window (system + anchor + N pairs) + the new question + the answer the
     // loop appends locally, i.e. what the *next* send would carry.
-    msgs.length <= 2 + HISTORY_MAX_TURNS * 2 + 2,
+    msgs.length <= 2 + DEFAULT_HISTORY_TURNS * 2 + 2,
     `window should bound the history, got ${msgs.length} messages`,
   );
   assert.equal(msgs[0].role, "system");
@@ -379,24 +380,45 @@ test("old answers are cut to gist length, the newest stays verbatim", () => {
   assert.equal(answers[1].content, long, "newest answer is the live context");
 });
 
-test("the character budget drops older turns", () => {
-  // Six pairs of ~8000 chars: the 20k budget keeps the newest two.
-  const big = "x".repeat(8000);
-  const out = trimHistory(manyTurns(6, big));
-  assert.equal(out.length, 2 + 4, `expected two pairs, got ${out.length - 2}`);
-  assert.equal(out[out.length - 1].content, `${big}5`);
+test("the window size comes from the historyTurns preference", () => {
+  const key = "extensions.zotero.highlightask.historyTurns";
+  (globalThis as any).__prefs[key] = 2;
+  try {
+    const out = trimHistory(manyTurns(10));
+    assert.equal(out.length, 2 + 4, "two pairs should survive");
+    assert.equal(out[2].content, "Q8");
+    assert.equal(out[out.length - 1].content, "答9");
+  } finally {
+    delete (globalThis as any).__prefs[key];
+  }
 });
 
-test("the newest pair is kept even when it alone exceeds the budget", () => {
-  const huge = "y".repeat(30000);
-  const out = trimHistory([
-    SYSTEM,
-    ANCHOR,
-    { role: "user", content: "Q" },
-    { role: "assistant", content: huge },
-  ] as any[]);
-  assert.equal(out.length, 4);
-  assert.equal(out[3].content, huge);
+test("0 turns means no history is sent", () => {
+  const key = "extensions.zotero.highlightask.historyTurns";
+  (globalThis as any).__prefs[key] = 0;
+  try {
+    // Only the system prompt and the paper context remain.
+    assert.equal(trimHistory(manyTurns(3)).length, 2);
+  } finally {
+    delete (globalThis as any).__prefs[key];
+  }
+});
+
+test("an out-of-range or malformed setting is clamped", () => {
+  const key = "extensions.zotero.highlightask.historyTurns";
+  try {
+    (globalThis as any).__prefs[key] = 999;
+    assert.equal(trimHistory(manyTurns(40)).length, 2 + MAX_HISTORY_TURNS * 2);
+    (globalThis as any).__prefs[key] = -5;
+    assert.equal(trimHistory(manyTurns(3)).length, 2);
+    (globalThis as any).__prefs[key] = "abc";
+    assert.equal(
+      trimHistory(manyTurns(10)).length,
+      2 + DEFAULT_HISTORY_TURNS * 2,
+    );
+  } finally {
+    delete (globalThis as any).__prefs[key];
+  }
 });
 
 test("malformed histories are tolerated", () => {

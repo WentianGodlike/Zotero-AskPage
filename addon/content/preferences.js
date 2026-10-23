@@ -417,6 +417,7 @@
     $("screenshotDir").value = String(readPref("screenshotDir", ""));
     $("sendFullText").checked = Boolean(readPref("sendFullText", false));
     $("fullTextMaxChars").value = String(readPref("fullTextMaxChars", 120000));
+    $("historyTurns").value = String(readPref("historyTurns", 6));
     $("saveToNote").checked = Boolean(readPref("saveToNote", true));
     $("saveToJson").checked = Boolean(readPref("saveToJson", true));
     $("logRequests").checked = Boolean(readPref("logRequests", true));
@@ -522,6 +523,8 @@
       return false;
     }
     writePref("fullTextMaxChars", maxChars);
+
+    writePref("historyTurns", clampNumber($("historyTurns").value, 0, 30, 6));
 
     // Prompts: store the raw text (empty string means "use the default").
     promptFieldDefs().forEach(function (f) {

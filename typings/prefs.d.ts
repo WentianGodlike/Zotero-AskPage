@@ -28,6 +28,7 @@ declare namespace _ZoteroTypes {
       "siMaxChars": number;
       "sendFullText": boolean;
       "fullTextMaxChars": number;
+      "historyTurns": number;
       "retrievePassages": boolean;
       "retrieveTopK": number;
       "alwaysRetrieve": boolean;

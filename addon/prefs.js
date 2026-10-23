@@ -50,6 +50,13 @@ pref("siMaxChars", 200000);
 pref("sendFullText", false);
 // Character budget for the full text when it is attached.
 pref("fullTextMaxChars", 120000);
+// How many past question/answer turns are resent with each follow-up.
+//
+// Every follow-up carries the whole conversation, so this is the sliding
+// window: older turns stay in the session note but are no longer sent. 0 means
+// "no history" — each question stands alone. Larger is more coherent and costs
+// more tokens.
+pref("historyTurns", 6);
 // For documents too long to send whole, search them and send the passages most
 // similar to the selection. The query is the selection, not the question:
 // questions are usually Chinese while the documents are English.
