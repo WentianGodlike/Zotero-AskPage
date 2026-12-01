@@ -115,6 +115,15 @@ def main() -> int:
             if required not in names:
                 errors.append(f"required file missing from the package: {required}")
 
+        # Toolkit 5 bundled these global protocol handlers in the plugin JS.
+        for name in sorted(n for n in names if n.endswith((".js", ".mjs"))):
+            handlers = re.findall(
+                rb"""["'`](zotero://(?:plugin|ztoolkit-debug))["'`]""",
+                z.read(name),
+            )
+            for handler in sorted(set(handlers)):
+                errors.append(f"{name} contains a legacy toolkit URI: {handler.decode('ascii')}")
+
         # --- assets referenced by runtime code ---------------------------
         # `rootURI + "content/..."` is how the plugin names its own files.
         sources = read_sources()
