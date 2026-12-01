@@ -1,5 +1,7 @@
 # AskPage
 
+[![Zotero Plugins grade](https://zoteroplugins.org/badge/zotero-askpage.svg)](https://zoteroplugins.org/p/zotero-askpage)
+
 在 Zotero 阅读器里划选一段文字，直接问 AI。
 
 面向的场景是**读论文和书**：划中一个看不懂的公式或推导，按一下「解释这段」，答案就出现在右侧边栏，公式按 LaTeX 正常排版。
